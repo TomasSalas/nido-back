@@ -1,0 +1,80 @@
+import {
+  boolean,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+  varchar,
+} from 'drizzle-orm/pg-core';
+
+export const EXPENSE_CATEGORIES = [
+  'vivienda',
+  'creditos',
+  'servicios',
+  'alimentacion',
+  'transporte',
+  'salud',
+  'suscripciones',
+  'otros',
+] as const;
+
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+export const households = pgTable('households', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  name: varchar('name', { length: 120 }).notNull(),
+  inviteCode: varchar('invite_code', { length: 12 }).notNull().unique(),
+  incomesConfigured: boolean('incomes_configured').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const users = pgTable(
+  'users',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    householdId: uuid('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    name: varchar('name', { length: 120 }).notNull(),
+    email: varchar('email', { length: 255 }).notNull().unique(),
+    passwordHash: text('password_hash').notNull(),
+    monthlyIncomeClp: integer('monthly_income_clp').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('users_household_idx').on(table.householdId)],
+);
+
+export const expenses = pgTable(
+  'expenses',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    householdId: uuid('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    name: varchar('name', { length: 160 }).notNull(),
+    category: varchar('category', { length: 40 }).$type<ExpenseCategory>().notNull().default('otros'),
+    amountClp: integer('amount_clp').notNull(),
+    year: integer('year').notNull(),
+    month: integer('month').notNull(),
+    isInstallment: boolean('is_installment').notNull().default(false),
+    currentInstallment: integer('current_installment'),
+    totalInstallments: integer('total_installments'),
+    isPaid: boolean('is_paid').notNull().default(false),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    dueDay: integer('due_day'),
+    notes: text('notes'),
+    copiedFromId: uuid('copied_from_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('expenses_household_period_idx').on(table.householdId, table.year, table.month)],
+);
+
+export type HouseholdRecord = typeof households.$inferSelect;
+export type UserRecord = typeof users.$inferSelect;
+export type ExpenseRecord = typeof expenses.$inferSelect;
