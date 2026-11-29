@@ -1,6 +1,13 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull } from 'drizzle-orm';
 import { db } from '../../db/index.js';
-import { households, users, type HouseholdRecord, type UserRecord } from '../../db/schema.js';
+import {
+  households,
+  refreshTokens,
+  users,
+  type HouseholdRecord,
+  type RefreshTokenRecord,
+  type UserRecord,
+} from '../../db/schema.js';
 
 export interface PublicUser {
   id: string;
@@ -96,5 +103,59 @@ export const authRepository = {
       throw new Error('Failed to create user');
     }
     return user;
+  },
+
+  async createRefreshToken(params: {
+    userId: string;
+    tokenHash: string;
+    expiresAt: Date;
+  }): Promise<RefreshTokenRecord> {
+    const [record] = await db.insert(refreshTokens).values(params).returning();
+    if (!record) {
+      throw new Error('Failed to persist refresh token');
+    }
+    return record;
+  },
+
+  async findValidRefreshToken(tokenHash: string): Promise<RefreshTokenRecord | undefined> {
+    const [record] = await db
+      .select()
+      .from(refreshTokens)
+      .where(
+        and(
+          eq(refreshTokens.tokenHash, tokenHash),
+          isNull(refreshTokens.revokedAt),
+          gt(refreshTokens.expiresAt, new Date()),
+        ),
+      )
+      .limit(1);
+    return record;
+  },
+
+  async rotateRefreshToken(params: {
+    oldTokenId: string;
+    userId: string;
+    newTokenHash: string;
+    newExpiresAt: Date;
+  }): Promise<void> {
+    await db.transaction(async (tx) => {
+      await tx
+        .update(refreshTokens)
+        .set({ revokedAt: new Date() })
+        .where(eq(refreshTokens.id, params.oldTokenId));
+
+      await tx.insert(refreshTokens).values({
+        userId: params.userId,
+        tokenHash: params.newTokenHash,
+        expiresAt: params.newExpiresAt,
+      });
+    });
+  },
+
+  async revokeRefreshTokenByHash(tokenHash: string): Promise<void> {
+    await db
+      .update(refreshTokens)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(refreshTokens.tokenHash, tokenHash), isNull(refreshTokens.revokedAt)));
   },
 };

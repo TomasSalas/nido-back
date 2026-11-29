@@ -39,6 +39,16 @@ export const updateHouseholdIncomesSchema = z.object({
     .min(1, 'Debes indicar al menos un integrante.'),
 });
 
+export const refreshSchema = z.object({
+  refreshToken: z.string().min(32, 'Refresh token inválido.'),
+});
+
+export const logoutSchema = z.object({
+  refreshToken: z.string().min(1).optional(),
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type UpdateHouseholdIncomesInput = z.infer<typeof updateHouseholdIncomesSchema>;
+export type RefreshInput = z.infer<typeof refreshSchema>;
+export type LogoutInput = z.infer<typeof logoutSchema>;

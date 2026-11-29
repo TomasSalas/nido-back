@@ -1,9 +1,20 @@
 import { Errors } from '../../shared/errors/app-error.js';
 import { generateInviteCode } from '../../shared/utils/date.js';
-import { signAuthToken } from '../../shared/utils/jwt.js';
+import {
+  generateRefreshToken,
+  getRefreshTokenExpiresAt,
+  hashRefreshToken,
+  signAuthToken,
+} from '../../shared/utils/jwt.js';
 import { hashPassword, verifyPassword } from '../../shared/utils/password.js';
 import { authRepository, toPublicUser } from './auth.repository.js';
-import type { LoginInput, RegisterInput, UpdateHouseholdIncomesInput } from './auth.schema.js';
+import type {
+  LoginInput,
+  LogoutInput,
+  RefreshInput,
+  RegisterInput,
+  UpdateHouseholdIncomesInput,
+} from './auth.schema.js';
 
 async function generateUniqueInviteCode(): Promise<string> {
   for (let attempt = 0; attempt < 10; attempt += 1) {
@@ -12,6 +23,21 @@ async function generateUniqueInviteCode(): Promise<string> {
     if (!existing) return candidate;
   }
   return generateInviteCode(8);
+}
+
+async function issueSessionTokens(user: { id: string; householdId: string; email: string }) {
+  const token = signAuthToken({
+    userId: user.id,
+    householdId: user.householdId,
+    email: user.email,
+  });
+  const refreshToken = generateRefreshToken();
+  await authRepository.createRefreshToken({
+    userId: user.id,
+    tokenHash: hashRefreshToken(refreshToken),
+    expiresAt: getRefreshTokenExpiresAt(),
+  });
+  return { token, refreshToken };
 }
 
 export const authService = {
@@ -44,14 +70,11 @@ export const authService = {
     });
 
     const members = await authRepository.listHouseholdMembers(household.id);
-    const token = signAuthToken({
-      userId: user.id,
-      householdId: household.id,
-      email: user.email,
-    });
+    const { token, refreshToken } = await issueSessionTokens(user);
 
     return {
       token,
+      refreshToken,
       user: toPublicUser(user),
       household,
       members,
@@ -75,18 +98,52 @@ export const authService = {
     }
 
     const members = await authRepository.listHouseholdMembers(household.id);
+    const { token, refreshToken } = await issueSessionTokens(user);
+
+    return {
+      token,
+      refreshToken,
+      user: toPublicUser(user),
+      household,
+      members,
+    };
+  },
+
+  async refresh(input: RefreshInput) {
+    const tokenHash = hashRefreshToken(input.refreshToken);
+    const existing = await authRepository.findValidRefreshToken(tokenHash);
+    if (!existing) {
+      throw Errors.unauthorized('Tu sesión expiró. Inicia sesión nuevamente.');
+    }
+
+    const user = await authRepository.findUserById(existing.userId);
+    if (!user) {
+      throw Errors.unauthorized('Tu sesión expiró. Inicia sesión nuevamente.');
+    }
+
+    const newRefreshToken = generateRefreshToken();
+    await authRepository.rotateRefreshToken({
+      oldTokenId: existing.id,
+      userId: user.id,
+      newTokenHash: hashRefreshToken(newRefreshToken),
+      newExpiresAt: getRefreshTokenExpiresAt(),
+    });
+
     const token = signAuthToken({
       userId: user.id,
-      householdId: household.id,
+      householdId: user.householdId,
       email: user.email,
     });
 
     return {
       token,
-      user: toPublicUser(user),
-      household,
-      members,
+      refreshToken: newRefreshToken,
     };
+  },
+
+  async logout(input: LogoutInput) {
+    if (!input.refreshToken) return;
+    await authRepository.revokeRefreshTokenByHash(hashRefreshToken(input.refreshToken));
   },
 
   async getSession(userId: string) {

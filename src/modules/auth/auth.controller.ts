@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import {
   loginSchema,
+  logoutSchema,
+  refreshSchema,
   registerSchema,
   updateHouseholdIncomesSchema,
 } from './auth.schema.js';
@@ -17,6 +19,18 @@ export const authController = {
     const payload = loginSchema.parse(req.body);
     const result = await authService.login(payload);
     res.status(200).json(result);
+  },
+
+  async refresh(req: Request, res: Response): Promise<void> {
+    const payload = refreshSchema.parse(req.body);
+    const result = await authService.refresh(payload);
+    res.status(200).json(result);
+  },
+
+  async logout(req: Request, res: Response): Promise<void> {
+    const payload = logoutSchema.parse(req.body ?? {});
+    await authService.logout(payload);
+    res.status(204).send();
   },
 
   async me(req: Request, res: Response): Promise<void> {
