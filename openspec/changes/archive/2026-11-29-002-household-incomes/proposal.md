@@ -7,7 +7,7 @@ Add monthly salary/income configuration per household member as an initial onboa
 - Add `monthly_income_clp` (integer CLP, default `0`) to `users` and `incomes_configured` (boolean, default `false`) to `households`.
 - Add `PATCH /api/auth/household/incomes` to save member salaries and mark the household as configured.
 - Include `householdIncomeClp` and `availableClp` in `GET /api/expenses` summary response.
-- Clean seed: seed household and users without pre-populated demo expenses.
+- Clean seed with real household and partner accounts without fake expenses.
 
 ## Status
-Implemented
+Archived (2026-11-29)

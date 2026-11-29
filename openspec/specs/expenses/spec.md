@@ -10,7 +10,7 @@ The system SHALL return all expenses for a household in a given `(year, month)` 
 
 #### Scenario: Fetch current month summary
 - **WHEN** an authenticated member requests `GET /api/expenses?year=2026&month=11`
-- **THEN** the system returns the list of expenses ordered by payment status and due day, plus `summary` (`totalClp`, `paidClp`, `pendingClp`, `totalCount`, `paidCount`, `installmentCount`, `byCategory`, `previousMonthCount`).
+- **THEN** the system returns the list of expenses ordered by payment status and due day, plus `summary` (`householdIncomeClp`, `availableClp`, `totalClp`, `paidClp`, `pendingClp`, `totalCount`, `paidCount`, `pendingCount`, `installmentCount`, `installmentTotalClp`, `byCategory`, `previousMonthCount`).
 
 ### Requirement: Expense CRUD with Installment Support
 The system SHALL allow creating, updating, toggling payment status, and deleting expenses belonging to the member's household.
