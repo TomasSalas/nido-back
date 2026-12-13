@@ -1,5 +1,6 @@
+import type { UserRecord } from '../../db/schema.js';
 import { Errors } from '../../shared/errors/app-error.js';
-import { generateInviteCode } from '../../shared/utils/date.js';
+import { generateInviteCode } from '../../shared/utils/invite-code.js';
 import {
   generateRefreshToken,
   getRefreshTokenExpiresAt,
@@ -16,8 +17,12 @@ import type {
   UpdateHouseholdIncomesInput,
 } from './auth.schema.js';
 
+const INVALID_CREDENTIALS = 'Correo o contraseña incorrectos.';
+const SESSION_EXPIRED = 'Tu sesión expiró. Inicia sesión nuevamente.';
+const INVITE_CODE_ATTEMPTS = 10;
+
 async function generateUniqueInviteCode(): Promise<string> {
-  for (let attempt = 0; attempt < 10; attempt += 1) {
+  for (let attempt = 0; attempt < INVITE_CODE_ATTEMPTS; attempt += 1) {
     const candidate = generateInviteCode(6);
     const existing = await authRepository.findHouseholdByInviteCode(candidate);
     if (!existing) return candidate;
@@ -25,19 +30,46 @@ async function generateUniqueInviteCode(): Promise<string> {
   return generateInviteCode(8);
 }
 
-async function issueSessionTokens(user: { id: string; householdId: string; email: string }) {
-  const token = signAuthToken({
-    userId: user.id,
-    householdId: user.householdId,
-    email: user.email,
-  });
+function signAccessTokenFor(user: UserRecord): string {
+  return signAuthToken({ userId: user.id, householdId: user.householdId, email: user.email });
+}
+
+async function issueSessionTokens(user: UserRecord) {
   const refreshToken = generateRefreshToken();
   await authRepository.createRefreshToken({
     userId: user.id,
     tokenHash: hashRefreshToken(refreshToken),
     expiresAt: getRefreshTokenExpiresAt(),
   });
-  return { token, refreshToken };
+  return { token: signAccessTokenFor(user), refreshToken };
+}
+
+/** User + household + members: the payload every session-returning endpoint shares. */
+async function buildSession(user: UserRecord) {
+  const household = await authRepository.findHouseholdById(user.householdId);
+  if (!household) {
+    throw Errors.notFound('No encontramos el hogar asociado a esta cuenta.');
+  }
+  const members = await authRepository.listHouseholdMembers(household.id);
+  return { user: toPublicUser(user), household, members };
+}
+
+async function startSession(user: UserRecord) {
+  const [session, tokens] = await Promise.all([buildSession(user), issueSessionTokens(user)]);
+  return { ...tokens, ...session };
+}
+
+async function resolveHouseholdForRegistration(input: RegisterInput) {
+  if (input.inviteCode) {
+    const household = await authRepository.findHouseholdByInviteCode(input.inviteCode);
+    if (!household) {
+      throw Errors.notFound('No encontramos un Nido con ese código de invitación.');
+    }
+    return household;
+  }
+
+  const inviteCode = await generateUniqueInviteCode();
+  return authRepository.createHousehold(input.householdName ?? `Nido de ${input.name}`, inviteCode);
 }
 
 export const authService = {
@@ -47,98 +79,43 @@ export const authService = {
       throw Errors.conflict('Ya existe una cuenta registrada con ese correo.');
     }
 
-    let household;
-    if (input.inviteCode) {
-      household = await authRepository.findHouseholdByInviteCode(input.inviteCode);
-      if (!household) {
-        throw Errors.notFound('No encontramos un Nido con ese código de invitación.');
-      }
-    } else {
-      const inviteCode = await generateUniqueInviteCode();
-      household = await authRepository.createHousehold(
-        input.householdName ?? `Nido de ${input.name}`,
-        inviteCode,
-      );
-    }
-
-    const passwordHash = await hashPassword(input.password);
+    const household = await resolveHouseholdForRegistration(input);
     const user = await authRepository.createUser({
       householdId: household.id,
       name: input.name,
       email: input.email,
-      passwordHash,
+      passwordHash: await hashPassword(input.password),
     });
 
-    const members = await authRepository.listHouseholdMembers(household.id);
-    const { token, refreshToken } = await issueSessionTokens(user);
-
-    return {
-      token,
-      refreshToken,
-      user: toPublicUser(user),
-      household,
-      members,
-    };
+    return startSession(user);
   },
 
   async login(input: LoginInput) {
     const user = await authRepository.findUserByEmail(input.email);
-    if (!user) {
-      throw Errors.unauthorized('Correo o contraseña incorrectos.');
+    const isValid = user ? await verifyPassword(input.password, user.passwordHash) : false;
+    if (!user || !isValid) {
+      throw Errors.unauthorized(INVALID_CREDENTIALS);
     }
 
-    const isValid = await verifyPassword(input.password, user.passwordHash);
-    if (!isValid) {
-      throw Errors.unauthorized('Correo o contraseña incorrectos.');
-    }
-
-    const household = await authRepository.findHouseholdById(user.householdId);
-    if (!household) {
-      throw Errors.notFound('No encontramos el hogar asociado a esta cuenta.');
-    }
-
-    const members = await authRepository.listHouseholdMembers(household.id);
-    const { token, refreshToken } = await issueSessionTokens(user);
-
-    return {
-      token,
-      refreshToken,
-      user: toPublicUser(user),
-      household,
-      members,
-    };
+    return startSession(user);
   },
 
   async refresh(input: RefreshInput) {
-    const tokenHash = hashRefreshToken(input.refreshToken);
-    const existing = await authRepository.findValidRefreshToken(tokenHash);
-    if (!existing) {
-      throw Errors.unauthorized('Tu sesión expiró. Inicia sesión nuevamente.');
+    const existing = await authRepository.findValidRefreshToken(hashRefreshToken(input.refreshToken));
+    const user = existing ? await authRepository.findUserById(existing.userId) : undefined;
+    if (!existing || !user) {
+      throw Errors.unauthorized(SESSION_EXPIRED);
     }
 
-    const user = await authRepository.findUserById(existing.userId);
-    if (!user) {
-      throw Errors.unauthorized('Tu sesión expiró. Inicia sesión nuevamente.');
-    }
-
-    const newRefreshToken = generateRefreshToken();
+    const refreshToken = generateRefreshToken();
     await authRepository.rotateRefreshToken({
       oldTokenId: existing.id,
       userId: user.id,
-      newTokenHash: hashRefreshToken(newRefreshToken),
+      newTokenHash: hashRefreshToken(refreshToken),
       newExpiresAt: getRefreshTokenExpiresAt(),
     });
 
-    const token = signAuthToken({
-      userId: user.id,
-      householdId: user.householdId,
-      email: user.email,
-    });
-
-    return {
-      token,
-      refreshToken: newRefreshToken,
-    };
+    return { token: signAccessTokenFor(user), refreshToken };
   },
 
   async logout(input: LogoutInput) {
@@ -151,19 +128,7 @@ export const authService = {
     if (!user) {
       throw Errors.unauthorized();
     }
-
-    const household = await authRepository.findHouseholdById(user.householdId);
-    if (!household) {
-      throw Errors.notFound('No encontramos tu hogar.');
-    }
-
-    const members = await authRepository.listHouseholdMembers(household.id);
-
-    return {
-      user: toPublicUser(user),
-      household,
-      members,
-    };
+    return buildSession(user);
   },
 
   async updateHouseholdIncomes(
@@ -172,7 +137,7 @@ export const authService = {
     input: UpdateHouseholdIncomesInput,
   ) {
     const currentMembers = await authRepository.listHouseholdMembers(householdId);
-    const memberIds = new Set(currentMembers.map((m) => m.id));
+    const memberIds = new Set(currentMembers.map((member) => member.id));
 
     const validIncomes = input.incomes.filter((item) => memberIds.has(item.userId));
     if (validIncomes.length === 0) {

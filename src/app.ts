@@ -1,6 +1,6 @@
 import cors from 'cors';
 import express from 'express';
-import { env } from './config/env.js';
+import { corsOrigins } from './config/env.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { expensesRouter } from './modules/expenses/expenses.routes.js';
 import { errorHandler } from './shared/middleware/error-handler.js';
@@ -10,7 +10,7 @@ export function createApp() {
 
   app.use(
     cors({
-      origin: env.CORS_ORIGIN.split(',').map((item) => item.trim()),
+      origin: corsOrigins,
       credentials: true,
     }),
   );

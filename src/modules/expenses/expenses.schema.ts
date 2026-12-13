@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { EXPENSE_CATEGORIES } from '../../db/schema.js';
 
-export const periodQuerySchema = z.object({
+const periodFields = {
   year: z.coerce.number().int().min(2020).max(2100),
   month: z.coerce.number().int().min(1).max(12),
-});
+};
+
+export const periodQuerySchema = z.object(periodFields);
 
 const baseExpenseFields = {
   name: z.string().trim().min(1, 'Ingresa el nombre del gasto.').max(160),
@@ -14,8 +16,7 @@ const baseExpenseFields = {
     .int('El monto debe ser un número entero en CLP.')
     .min(0, 'El monto no puede ser negativo.')
     .max(999_999_999),
-  year: z.coerce.number().int().min(2020).max(2100),
-  month: z.coerce.number().int().min(1).max(12),
+  ...periodFields,
   isInstallment: z.boolean().default(false),
   currentInstallment: z.coerce.number().int().min(1).max(600).nullable().optional(),
   totalInstallments: z.coerce.number().int().min(1).max(600).nullable().optional(),
@@ -69,8 +70,7 @@ export const updateExpenseSchema = z
   .superRefine(validateInstallments);
 
 export const copyPreviousMonthSchema = z.object({
-  year: z.coerce.number().int().min(2020).max(2100),
-  month: z.coerce.number().int().min(1).max(12),
+  ...periodFields,
   sourceExpenseIds: z.array(z.string().uuid()).optional(),
 });
 

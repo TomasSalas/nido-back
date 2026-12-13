@@ -4,6 +4,11 @@ import { households, users } from './schema.js';
 import { hashPassword } from '../shared/utils/password.js';
 
 async function seed() {
+  const seedPassword = process.env.SEED_PASSWORD;
+  if (!seedPassword || seedPassword.length < 6) {
+    throw new Error('Define SEED_PASSWORD (mínimo 6 caracteres) antes de ejecutar el seed.');
+  }
+
   const demoEmail = 'tsalasarancibia@gmail.com';
   const existing = await db.select().from(users).where(eq(users.email, demoEmail)).limit(1);
 
@@ -25,7 +30,7 @@ async function seed() {
     throw new Error('No se pudo crear el hogar inicial.');
   }
 
-  const passwordHash = await hashPassword('javi0110');
+  const passwordHash = await hashPassword(seedPassword);
 
   await db.insert(users).values([
     {

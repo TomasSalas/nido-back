@@ -94,6 +94,21 @@ function buildMonthlySummary(
   };
 }
 
+const EXPENSE_NOT_FOUND = 'No encontramos el gasto solicitado.';
+
+function collectCopiedSourceIds(items: ExpenseRecord[]): Set<string> {
+  return new Set(items.map((item) => item.copiedFromId).filter((id): id is string => Boolean(id)));
+}
+
+async function loadRolloverPeriods(householdId: string, year: number, month: number) {
+  const sourcePeriod = getPreviousMonth(year, month);
+  const [sourceItems, targetItems] = await Promise.all([
+    expensesRepository.listByPeriod(householdId, sourcePeriod.year, sourcePeriod.month),
+    expensesRepository.listByPeriod(householdId, year, month),
+  ]);
+  return { sourcePeriod, sourceItems, copiedSourceIds: collectCopiedSourceIds(targetItems) };
+}
+
 function computeRolloverState(expense: ExpenseRecord): {
   nextInstallment: number | null;
   totalInstallments: number | null;
@@ -160,7 +175,7 @@ export const expensesService = {
   async update(householdId: string, expenseId: string, input: UpdateExpenseInput) {
     const existing = await expensesRepository.findByIdForHousehold(expenseId, householdId);
     if (!existing) {
-      throw Errors.notFound('No encontramos el gasto solicitado.');
+      throw Errors.notFound(EXPENSE_NOT_FOUND);
     }
 
     const nextIsInstallment = input.isInstallment ?? existing.isInstallment;
@@ -177,12 +192,13 @@ export const expensesService = {
       }
     }
 
+    // Drizzle skips `undefined` keys in .set(), so omitted fields stay untouched.
     const patch: Partial<NewExpenseRow> = {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.category !== undefined ? { category: input.category } : {}),
-      ...(input.amountClp !== undefined ? { amountClp: input.amountClp } : {}),
-      ...(input.dueDay !== undefined ? { dueDay: input.dueDay } : {}),
-      ...(input.notes !== undefined ? { notes: input.notes } : {}),
+      name: input.name,
+      category: input.category,
+      amountClp: input.amountClp,
+      dueDay: input.dueDay,
+      notes: input.notes,
       isInstallment: nextIsInstallment,
       currentInstallment: nextCurrent,
       totalInstallments: nextTotal,
@@ -195,7 +211,7 @@ export const expensesService = {
 
     const updated = await expensesRepository.update(expenseId, householdId, patch);
     if (!updated) {
-      throw Errors.notFound('No encontramos el gasto solicitado.');
+      throw Errors.notFound(EXPENSE_NOT_FOUND);
     }
     return updated;
   },
@@ -203,19 +219,15 @@ export const expensesService = {
   async remove(householdId: string, expenseId: string) {
     const removed = await expensesRepository.remove(expenseId, householdId);
     if (!removed) {
-      throw Errors.notFound('No encontramos el gasto solicitado.');
+      throw Errors.notFound(EXPENSE_NOT_FOUND);
     }
   },
 
   async previewCopyFromPrevious(householdId: string, year: number, month: number) {
-    const sourcePeriod = getPreviousMonth(year, month);
-    const [sourceItems, targetItems] = await Promise.all([
-      expensesRepository.listByPeriod(householdId, sourcePeriod.year, sourcePeriod.month),
-      expensesRepository.listByPeriod(householdId, year, month),
-    ]);
-
-    const copiedSourceIds = new Set(
-      targetItems.map((item) => item.copiedFromId).filter((id): id is string => Boolean(id)),
+    const { sourcePeriod, sourceItems, copiedSourceIds } = await loadRolloverPeriods(
+      householdId,
+      year,
+      month,
     );
 
     const items: CopyPreviewItem[] = sourceItems.map((sourceExpense) => {
@@ -239,20 +251,17 @@ export const expensesService = {
   },
 
   async copyFromPrevious(householdId: string, userId: string, input: CopyPreviousMonthInput) {
-    const sourcePeriod = getPreviousMonth(input.year, input.month);
-    const [sourceItems, targetItems] = await Promise.all([
-      expensesRepository.listByPeriod(householdId, sourcePeriod.year, sourcePeriod.month),
-      expensesRepository.listByPeriod(householdId, input.year, input.month),
-    ]);
+    const { sourceItems, copiedSourceIds: alreadyCopiedIds } = await loadRolloverPeriods(
+      householdId,
+      input.year,
+      input.month,
+    );
 
     if (sourceItems.length === 0) {
       throw Errors.badRequest('No hay gastos registrados en el mes anterior para copiar.');
     }
 
     const selectedIdSet = input.sourceExpenseIds ? new Set(input.sourceExpenseIds) : null;
-    const alreadyCopiedIds = new Set(
-      targetItems.map((item) => item.copiedFromId).filter((id): id is string => Boolean(id)),
-    );
 
     const rowsToInsert: NewExpenseRow[] = [];
     let skippedFinishedCount = 0;

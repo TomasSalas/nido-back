@@ -17,6 +17,7 @@ export const EXPENSE_CATEGORIES = [
   'transporte',
   'salud',
   'suscripciones',
+  'ahorro',
   'otros',
 ] as const;
 

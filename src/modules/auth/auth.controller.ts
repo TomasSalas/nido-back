@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { getAuth } from '../../shared/http/request-context.js';
 import {
   loginSchema,
   logoutSchema,
@@ -11,20 +12,17 @@ import { authService } from './auth.service.js';
 export const authController = {
   async register(req: Request, res: Response): Promise<void> {
     const payload = registerSchema.parse(req.body);
-    const result = await authService.register(payload);
-    res.status(201).json(result);
+    res.status(201).json(await authService.register(payload));
   },
 
   async login(req: Request, res: Response): Promise<void> {
     const payload = loginSchema.parse(req.body);
-    const result = await authService.login(payload);
-    res.status(200).json(result);
+    res.status(200).json(await authService.login(payload));
   },
 
   async refresh(req: Request, res: Response): Promise<void> {
     const payload = refreshSchema.parse(req.body);
-    const result = await authService.refresh(payload);
-    res.status(200).json(result);
+    res.status(200).json(await authService.refresh(payload));
   },
 
   async logout(req: Request, res: Response): Promise<void> {
@@ -34,17 +32,13 @@ export const authController = {
   },
 
   async me(req: Request, res: Response): Promise<void> {
-    const result = await authService.getSession(req.auth!.userId);
-    res.status(200).json(result);
+    const { userId } = getAuth(req);
+    res.status(200).json(await authService.getSession(userId));
   },
 
   async updateHouseholdIncomes(req: Request, res: Response): Promise<void> {
+    const { householdId, userId } = getAuth(req);
     const payload = updateHouseholdIncomesSchema.parse(req.body);
-    const result = await authService.updateHouseholdIncomes(
-      req.auth!.householdId,
-      req.auth!.userId,
-      payload,
-    );
-    res.status(200).json(result);
+    res.status(200).json(await authService.updateHouseholdIncomes(householdId, userId, payload));
   },
 };

@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { Errors } from '../../shared/errors/app-error.js';
+import { getAuth, getIdParam } from '../../shared/http/request-context.js';
 import {
   copyPreviousMonthSchema,
   createExpenseSchema,
@@ -10,57 +10,41 @@ import { expensesService } from './expenses.service.js';
 
 export const expensesController = {
   async list(req: Request, res: Response): Promise<void> {
-    const query = periodQuerySchema.parse(req.query);
-    const data = await expensesService.listPeriod(req.auth!.householdId, query.year, query.month);
-    res.status(200).json(data);
+    const { householdId } = getAuth(req);
+    const { year, month } = periodQuerySchema.parse(req.query);
+    res.status(200).json(await expensesService.listPeriod(householdId, year, month));
   },
 
   async create(req: Request, res: Response): Promise<void> {
+    const { householdId, userId } = getAuth(req);
     const payload = createExpenseSchema.parse(req.body);
-    const created = await expensesService.create(
-      req.auth!.householdId,
-      req.auth!.userId,
-      payload,
-    );
-    res.status(201).json({ expense: created });
+    const expense = await expensesService.create(householdId, userId, payload);
+    res.status(201).json({ expense });
   },
 
   async update(req: Request, res: Response): Promise<void> {
-    const id = req.params.id;
-    if (typeof id !== 'string' || !id) {
-      throw Errors.badRequest('ID de gasto inválido.');
-    }
+    const { householdId } = getAuth(req);
+    const id = getIdParam(req);
     const payload = updateExpenseSchema.parse(req.body);
-    const updated = await expensesService.update(req.auth!.householdId, id, payload);
-    res.status(200).json({ expense: updated });
+    const expense = await expensesService.update(householdId, id, payload);
+    res.status(200).json({ expense });
   },
 
   async remove(req: Request, res: Response): Promise<void> {
-    const id = req.params.id;
-    if (typeof id !== 'string' || !id) {
-      throw Errors.badRequest('ID de gasto inválido.');
-    }
-    await expensesService.remove(req.auth!.householdId, id);
+    const { householdId } = getAuth(req);
+    await expensesService.remove(householdId, getIdParam(req));
     res.status(204).send();
   },
 
   async copyPreview(req: Request, res: Response): Promise<void> {
-    const query = periodQuerySchema.parse(req.query);
-    const preview = await expensesService.previewCopyFromPrevious(
-      req.auth!.householdId,
-      query.year,
-      query.month,
-    );
-    res.status(200).json(preview);
+    const { householdId } = getAuth(req);
+    const { year, month } = periodQuerySchema.parse(req.query);
+    res.status(200).json(await expensesService.previewCopyFromPrevious(householdId, year, month));
   },
 
   async copyPrevious(req: Request, res: Response): Promise<void> {
+    const { householdId, userId } = getAuth(req);
     const payload = copyPreviousMonthSchema.parse(req.body);
-    const result = await expensesService.copyFromPrevious(
-      req.auth!.householdId,
-      req.auth!.userId,
-      payload,
-    );
-    res.status(201).json(result);
+    res.status(201).json(await expensesService.copyFromPrevious(householdId, userId, payload));
   },
 };
