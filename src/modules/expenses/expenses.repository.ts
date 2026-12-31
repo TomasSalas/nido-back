@@ -1,12 +1,19 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '../../db/index.js';
 import { expenses, type ExpenseRecord } from '../../db/schema.js';
 
 export type NewExpenseRow = typeof expenses.$inferInsert;
 
+/** Sorted here, not in SQL, so accents and case do not depend on the database collation. */
+const nameCollator = new Intl.Collator('es-CL', { numeric: true, sensitivity: 'base' });
+
+function byName(a: ExpenseRecord, b: ExpenseRecord): number {
+  return nameCollator.compare(a.name, b.name) || a.id.localeCompare(b.id);
+}
+
 export const expensesRepository = {
   async listByPeriod(householdId: string, year: number, month: number): Promise<ExpenseRecord[]> {
-    return db
+    const rows = await db
       .select()
       .from(expenses)
       .where(
@@ -15,8 +22,8 @@ export const expensesRepository = {
           eq(expenses.year, year),
           eq(expenses.month, month),
         ),
-      )
-      .orderBy(asc(expenses.isPaid), asc(expenses.dueDay), desc(expenses.amountClp), asc(expenses.name));
+      );
+    return rows.sort(byName);
   },
 
   async findByIdForHousehold(id: string, householdId: string): Promise<ExpenseRecord | undefined> {

@@ -23,6 +23,15 @@ export const EXPENSE_CATEGORIES = [
 
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 
+/** Where the money for an expense comes from. */
+export const PAYMENT_SOURCES = ['sueldo', 'ahorros'] as const;
+
+export type PaymentSource = (typeof PAYMENT_SOURCES)[number];
+
+export const SAVINGS_MOVEMENT_TYPES = ['initial', 'deposit', 'withdrawal', 'interest'] as const;
+
+export type SavingsMovementType = (typeof SAVINGS_MOVEMENT_TYPES)[number];
+
 export const households = pgTable('households', {
   id: uuid('id').defaultRandom().primaryKey(),
   name: varchar('name', { length: 120 }).notNull(),
@@ -67,13 +76,36 @@ export const expenses = pgTable(
     totalInstallments: integer('total_installments'),
     isPaid: boolean('is_paid').notNull().default(false),
     paidAt: timestamp('paid_at', { withTimezone: true }),
+    paidFrom: varchar('paid_from', { length: 10 }).$type<PaymentSource>().notNull().default('sueldo'),
     dueDay: integer('due_day'),
+    clientNumber: varchar('client_number', { length: 60 }),
     notes: text('notes'),
     copiedFromId: uuid('copied_from_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('expenses_household_period_idx').on(table.householdId, table.year, table.month)],
+);
+
+/** Manual savings movements. Deposits and payments made through expenses are derived, not stored here. */
+export const savingsMovements = pgTable(
+  'savings_movements',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    householdId: uuid('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    type: varchar('type', { length: 12 }).$type<SavingsMovementType>().notNull(),
+    amountClp: integer('amount_clp').notNull(),
+    year: integer('year').notNull(),
+    month: integer('month').notNull(),
+    note: varchar('note', { length: 160 }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('savings_movements_household_idx').on(table.householdId)],
 );
 
 export const refreshTokens = pgTable(
@@ -94,4 +126,5 @@ export const refreshTokens = pgTable(
 export type HouseholdRecord = typeof households.$inferSelect;
 export type UserRecord = typeof users.$inferSelect;
 export type ExpenseRecord = typeof expenses.$inferSelect;
+export type SavingsMovementRecord = typeof savingsMovements.$inferSelect;
 export type RefreshTokenRecord = typeof refreshTokens.$inferSelect;

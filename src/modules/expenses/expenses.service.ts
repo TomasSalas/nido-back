@@ -1,4 +1,4 @@
-import type { ExpenseCategory, ExpenseRecord } from '../../db/schema.js';
+import type { ExpenseCategory, ExpenseRecord, PaymentSource } from '../../db/schema.js';
 import { Errors } from '../../shared/errors/app-error.js';
 import { getPreviousMonth } from '../../shared/utils/date.js';
 import { authRepository } from '../auth/auth.repository.js';
@@ -17,10 +17,14 @@ export interface CategoryBreakdownItem {
 
 export interface MonthlySummary {
   householdIncomeClp: number;
+  /** Income minus the expenses paid from salary. */
   availableClp: number;
   totalClp: number;
   paidClp: number;
   pendingClp: number;
+  /** Part of `totalClp` and `paidClp` that comes from savings instead of salary. */
+  fromSavingsClp: number;
+  fromSavingsPaidClp: number;
   totalCount: number;
   paidCount: number;
   pendingCount: number;
@@ -47,6 +51,8 @@ function buildMonthlySummary(
   let totalClp = 0;
   let paidClp = 0;
   let pendingClp = 0;
+  let fromSavingsClp = 0;
+  let fromSavingsPaidClp = 0;
   let paidCount = 0;
   let installmentCount = 0;
   let installmentTotalClp = 0;
@@ -59,6 +65,10 @@ function buildMonthlySummary(
       paidCount += 1;
     } else {
       pendingClp += item.amountClp;
+    }
+    if (item.paidFrom === 'ahorros') {
+      fromSavingsClp += item.amountClp;
+      if (item.isPaid) fromSavingsPaidClp += item.amountClp;
     }
     if (item.isInstallment) {
       installmentCount += 1;
@@ -80,10 +90,12 @@ function buildMonthlySummary(
 
   return {
     householdIncomeClp,
-    availableClp: householdIncomeClp - totalClp,
+    availableClp: householdIncomeClp - (totalClp - fromSavingsClp),
     totalClp,
     paidClp,
     pendingClp,
+    fromSavingsClp,
+    fromSavingsPaidClp,
     totalCount: items.length,
     paidCount,
     pendingCount: items.length - paidCount,
@@ -92,6 +104,11 @@ function buildMonthlySummary(
     previousMonthCount,
     byCategory,
   };
+}
+
+/** Money set aside for savings cannot itself be paid from savings. */
+function resolvePaidFrom<T extends PaymentSource | undefined>(category: ExpenseCategory, paidFrom: T) {
+  return category === 'ahorro' ? 'sueldo' : paidFrom;
 }
 
 const EXPENSE_NOT_FOUND = 'No encontramos el gasto solicitado.';
@@ -165,7 +182,9 @@ export const expensesService = {
       totalInstallments: input.isInstallment ? (input.totalInstallments ?? 1) : null,
       isPaid: input.isPaid,
       paidAt: input.isPaid ? new Date() : null,
+      paidFrom: resolvePaidFrom(input.category, input.paidFrom),
       dueDay: input.dueDay ?? null,
+      clientNumber: input.clientNumber || null,
       notes: input.notes ?? null,
     };
 
@@ -198,6 +217,8 @@ export const expensesService = {
       category: input.category,
       amountClp: input.amountClp,
       dueDay: input.dueDay,
+      clientNumber: input.clientNumber,
+      paidFrom: resolvePaidFrom(input.category ?? existing.category, input.paidFrom),
       notes: input.notes,
       isInstallment: nextIsInstallment,
       currentInstallment: nextCurrent,
@@ -296,7 +317,9 @@ export const expensesService = {
         totalInstallments: rollover.totalInstallments,
         isPaid: false,
         paidAt: null,
+        paidFrom: source.paidFrom,
         dueDay: source.dueDay,
+        clientNumber: source.clientNumber,
         notes: source.notes,
         copiedFromId: source.id,
       });

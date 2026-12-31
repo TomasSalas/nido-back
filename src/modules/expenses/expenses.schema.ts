@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { EXPENSE_CATEGORIES } from '../../db/schema.js';
+import { EXPENSE_CATEGORIES, PAYMENT_SOURCES } from '../../db/schema.js';
 
 const periodFields = {
   year: z.coerce.number().int().min(2020).max(2100),
@@ -21,7 +21,9 @@ const baseExpenseFields = {
   currentInstallment: z.coerce.number().int().min(1).max(600).nullable().optional(),
   totalInstallments: z.coerce.number().int().min(1).max(600).nullable().optional(),
   isPaid: z.boolean().default(false),
+  paidFrom: z.enum(PAYMENT_SOURCES).default('sueldo'),
   dueDay: z.coerce.number().int().min(1).max(31).nullable().optional(),
+  clientNumber: z.string().trim().max(60).nullable().optional(),
   notes: z.string().trim().max(500).nullable().optional(),
 };
 
@@ -64,7 +66,9 @@ export const updateExpenseSchema = z
     currentInstallment: baseExpenseFields.currentInstallment,
     totalInstallments: baseExpenseFields.totalInstallments,
     isPaid: z.boolean().optional(),
+    paidFrom: z.enum(PAYMENT_SOURCES).optional(),
     dueDay: baseExpenseFields.dueDay,
+    clientNumber: baseExpenseFields.clientNumber,
     notes: baseExpenseFields.notes,
   })
   .superRefine(validateInstallments);
