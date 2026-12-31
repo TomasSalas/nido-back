@@ -23,4 +23,4 @@ The system SHALL compute the balance from paid expenses and manual movements; it
 The system SHALL allow creating (`POST /api/savings`) and deleting (`DELETE /api/savings/:id`) movements of type `initial`, `deposit`, `withdrawal` or `interest` with a positive amount. Movements of another household respond with HTTP `404`.
 
 ### Requirement: Payment Source
-Every expense SHALL have `paidFrom` (`sueldo` by default, or `ahorros`). Expenses paid from savings SHALL NOT reduce `availableClp`. Expenses with category `ahorro` are always `sueldo`.
+Every expense SHALL have `paidFrom` (`sueldo` by default, or `ahorros`). Expenses paid from savings SHALL NOT reduce `availableClp` nor count in `byCategory`. Expenses with category `ahorro` are always `sueldo`.

@@ -31,6 +31,7 @@ export interface MonthlySummary {
   installmentCount: number;
   installmentTotalClp: number;
   previousMonthCount: number;
+  /** Expenses paid from salary only. */
   byCategory: CategoryBreakdownItem[];
 }
 
@@ -74,6 +75,7 @@ function buildMonthlySummary(
       installmentCount += 1;
       installmentTotalClp += item.amountClp;
     }
+    if (item.paidFrom === 'ahorros') continue;
     const existing = categoryMap.get(item.category) ?? { totalClp: 0, count: 0 };
     existing.totalClp += item.amountClp;
     existing.count += 1;
